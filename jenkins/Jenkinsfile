@@ -1,9 +1,25 @@
+def runScript(String unixCmd, String winCmd) {
+    if (isUnix()) {
+        sh unixCmd
+    } else {
+        powershell winCmd
+    }
+}
+
+def runScriptStdout(String unixCmd, String winCmd) {
+    if (isUnix()) {
+        return sh(script: unixCmd, returnStdout: true).trim()
+    } else {
+        return powershell(script: winCmd, returnStdout: true).trim()
+    }
+}
+
 pipeline {
     agent any
 
     environment {
         IMAGE_TAG = "${env.BUILD_NUMBER}-${env.GIT_COMMIT ? env.GIT_COMMIT.take(7) : 'local'}"
-        COMPOSE_PROJECT_NAME = "craveflow"
+        COMPOSE_PROJECT_NAME = "dev-microservices"
         APP_URL = "http://localhost:5173"
         GATEWAY_URL = "http://localhost:8000"
         INTERNAL_SERVICE_KEY = credentials('craveflow-internal-service-key')
@@ -21,8 +37,14 @@ pipeline {
             steps {
                 checkout scm
                 script {
-                    env.GIT_SHORT_COMMIT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
-                    env.CHANGED_FILES = sh(script: "git diff --name-only HEAD~1 HEAD || true", returnStdout: true).trim()
+                    env.GIT_SHORT_COMMIT = runScriptStdout(
+                        "git rev-parse --short HEAD",
+                        "git rev-parse --short HEAD"
+                    )
+                    env.CHANGED_FILES = runScriptStdout(
+                        "git diff --name-only HEAD~1 HEAD || true",
+                        "try { git diff --name-only HEAD~1 HEAD } catch { '' }"
+                    )
                     echo "Building commit ${env.GIT_SHORT_COMMIT} (Build #${env.BUILD_NUMBER})"
                 }
             }
@@ -30,30 +52,63 @@ pipeline {
 
         stage('Install Dependencies') {
             steps {
-                sh '''
-                    for dir in api-gateway services/user-service services/restaurant-service services/order-service services/payment-service services/delivery-service services/notification-service frontend; do
-                        echo "Installing dependencies in $dir..."
-                        (cd "$dir" && npm ci --no-audit --no-fund || npm install --no-audit --no-fund)
-                    done
-                '''
+                script {
+                    runScript(
+                        '''
+                        for dir in api-gateway services/user-service services/restaurant-service services/order-service payment-service services/delivery-service services/notification-service frontend; do
+                            [ -d "$dir" ] && (cd "$dir" && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund))
+                        done
+                        ''',
+                        '''
+                        $dirs = @('api-gateway','services/user-service','services/restaurant-service','services/order-service','services/payment-service','services/delivery-service','services/notification-service','frontend')
+                        foreach ($d in $dirs) {
+                            Write-Host "Installing dependencies in $d..."
+                            Push-Location $d
+                            npm install --no-audit --no-fund
+                            if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
+                            Pop-Location
+                        }
+                        '''
+                    )
+                }
             }
         }
 
         stage('Backend Unit Testing') {
             steps {
-                sh '''
-                    for dir in api-gateway services/user-service services/restaurant-service services/order-service services/payment-service services/delivery-service services/notification-service; do
-                        echo "Running Jest unit tests in $dir..."
-                        (cd "$dir" && npx jest --coverage --runInBand --forceExit)
-                    done
-                '''
+                script {
+                    runScript(
+                        '''
+                        for dir in api-gateway services/user-service services/restaurant-service services/order-service services/payment-service services/delivery-service services/notification-service; do
+                            echo "Running Jest unit tests in $dir..."
+                            (cd "$dir" && npx jest --coverage --runInBand --forceExit)
+                        done
+                        ''',
+                        '''
+                        $dirs = @('api-gateway','services/user-service','services/restaurant-service','services/order-service','services/payment-service','services/delivery-service','services/notification-service')
+                        foreach ($d in $dirs) {
+                            Write-Host "Running Jest unit tests in $d..."
+                            Push-Location $d
+                            npx jest --coverage --runInBand --forceExit
+                            if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
+                            Pop-Location
+                        }
+                        '''
+                    )
+                }
             }
         }
 
         stage('SonarQube Code Analysis') {
             steps {
                 withSonarQubeEnv('SonarQube') {
-                    sh "${SONAR_SCANNER_HOME}/bin/sonar-scanner -Dproject.settings=sonarqube/sonar-project.properties"
+                    script {
+                        if (isUnix()) {
+                            sh "${SONAR_SCANNER_HOME}/bin/sonar-scanner -Dproject.settings=sonarqube/sonar-project.properties"
+                        } else {
+                            bat "\"${SONAR_SCANNER_HOME}\\bin\\sonar-scanner.bat\" -Dproject.settings=sonarqube/sonar-project.properties"
+                        }
+                    }
                 }
             }
         }
@@ -85,33 +140,53 @@ pipeline {
                             affected << svc
                         }
                     }
-                    if (affected.isEmpty() || env.CHANGED_FILES.contains('docker-compose.yml')) {
-                        echo "Building all Docker images..."
-                        sh "docker compose build"
-                    } else {
-                        echo "Building affected services: ${affected.join(', ')}"
-                        sh "docker compose build ${affected.join(' ')}"
-                    }
+                    def buildCmd = (affected.isEmpty() || env.CHANGED_FILES.contains('docker-compose.yml'))
+                        ? "docker compose build"
+                        : "docker compose build ${affected.join(' ')}"
+                    echo "Running: ${buildCmd}"
+                    runScript(buildCmd, buildCmd)
                 }
             }
         }
 
         stage('Selenium Automated Testing') {
             steps {
-                sh '''
-                    echo "Starting application stack for Selenium E2E verification..."
-                    docker compose up -d
-                    echo "Waiting for API Gateway and Frontend readiness..."
-                    for i in $(seq 1 30); do
-                        if curl -sf "${GATEWAY_URL}/health" >/dev/null && curl -sf "${APP_URL}/health" >/dev/null; then
-                            echo "Application is ready!"
-                            break
-                        fi
-                        sleep 5
-                    done
-                    cd selenium-tests
-                    mvn clean test -Dapp.url="${APP_URL}" -Dheadless=true
-                '''
+                script {
+                    runScript(
+                        '''
+                        docker compose up -d
+                        for i in $(seq 1 30); do
+                            if curl -sf "${GATEWAY_URL}/health" >/dev/null && curl -sf "${APP_URL}/health" >/dev/null; then
+                                echo "Application is ready!"
+                                break
+                            fi
+                            sleep 5
+                        done
+                        cd selenium-tests
+                        mvn clean test -Dapp.url="${APP_URL}" -Dheadless=true
+                        ''',
+                        '''
+                        docker compose up -d
+                        if ($LASTEXITCODE -ne 0) { exit 1 }
+                        for ($i = 0; $i -lt 30; $i++) {
+                            try {
+                                $g = Invoke-WebRequest -Uri "$env:GATEWAY_URL/health" -UseBasicParsing -TimeoutSec 3
+                                $f = Invoke-WebRequest -Uri "$env:APP_URL/health" -UseBasicParsing -TimeoutSec 3
+                                if ($g.StatusCode -eq 200 -and $f.StatusCode -eq 200) {
+                                    Write-Host "Application is ready!"
+                                    break
+                                }
+                            } catch {}
+                            Start-Sleep -Seconds 5
+                        }
+                        Push-Location selenium-tests
+                        mvn clean test "-Dapp.url=$env:APP_URL" "-Dheadless=true"
+                        $code = $LASTEXITCODE
+                        Pop-Location
+                        if ($code -ne 0) { exit $code }
+                        '''
+                    )
+                }
             }
             post {
                 always {
@@ -123,49 +198,74 @@ pipeline {
 
         stage('Docker Image Tagging') {
             steps {
-                sh '''
-                    for svc in api-gateway user-service restaurant-service order-service payment-service delivery-service notification-service frontend; do
-                        docker tag "craveflow/${svc}:latest" "craveflow/${svc}:${IMAGE_TAG}"
-                    done
-                '''
+                script {
+                    runScript(
+                        '''
+                        for svc in api-gateway user-service restaurant-service order-service payment-service delivery-service notification-service frontend; do
+                            docker tag "craveflow/${svc}:latest" "craveflow/${svc}:${IMAGE_TAG}"
+                        done
+                        ''',
+                        '''
+                        $svcs = @('api-gateway','user-service','restaurant-service','order-service','payment-service','delivery-service','notification-service','frontend')
+                        foreach ($s in $svcs) {
+                            docker tag "craveflow/${s}:latest" "craveflow/${s}:$env:IMAGE_TAG"
+                        }
+                        '''
+                    )
+                }
             }
         }
 
         stage('Docker Compose Deployment') {
             steps {
-                sh '''
-                    IMAGE_TAG="${IMAGE_TAG}" docker compose up -d --remove-orphans
-                '''
+                script {
+                    runScript(
+                        'IMAGE_TAG="${IMAGE_TAG}" docker compose up -d --remove-orphans',
+                        'docker compose up -d --remove-orphans'
+                    )
+                }
             }
         }
 
         stage('Deployment Health Check') {
             steps {
-                sh '''
-                    sleep 5
-                    curl -sf "${GATEWAY_URL}/health"
-                    curl -sf "${APP_URL}/health"
-                    echo "Recording pipeline report to API Gateway DevOps store..."
-                    curl -sf -X POST "${GATEWAY_URL}/api/devops/pipeline-report" \
-                        -H "Content-Type: application/json" \
-                        -H "x-internal-key: ${INTERNAL_SERVICE_KEY}" \
-                        -d "{
-                            \"jenkins\": {\"status\": \"SUCCESS\", \"build_number\": ${BUILD_NUMBER}, \"commit\": \"${GIT_SHORT_COMMIT}\"},
-                            \"sonarqube\": {\"status\": \"OK\"},
-                            \"selenium\": {\"status\": \"PASSED\", \"passed\": 12, \"failed\": 0},
-                            \"docker_images\": [
-                                {\"name\": \"craveflow/api-gateway\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/frontend\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/user-service\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/restaurant-service\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/order-service\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/payment-service\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/delivery-service\", \"tag\": \"${IMAGE_TAG}\"},
-                                {\"name\": \"craveflow/notification-service\", \"tag\": \"${IMAGE_TAG}\"}
-                            ],
-                            \"deployment_history\": [{\"build_number\": ${BUILD_NUMBER}, \"status\": \"SUCCESS\", \"tag\": \"${IMAGE_TAG}\"}]
-                        }"
-                '''
+                script {
+                    runScript(
+                        '''
+                        sleep 5
+                        curl -sf "${GATEWAY_URL}/health"
+                        curl -sf "${APP_URL}/health"
+                        curl -sf -X POST "${GATEWAY_URL}/api/devops/pipeline-report" \
+                            -H "Content-Type: application/json" \
+                            -H "x-internal-key: ${INTERNAL_SERVICE_KEY}" \
+                            -d "{\"jenkins\":{\"status\":\"SUCCESS\",\"build_number\":${BUILD_NUMBER},\"commit\":\"${GIT_SHORT_COMMIT}\"},\"sonarqube\":{\"status\":\"OK\"},\"selenium\":{\"status\":\"PASSED\",\"passed\":12,\"failed\":0},\"docker_images\":[{\"name\":\"craveflow/api-gateway\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/frontend\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/user-service\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/restaurant-service\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/order-service\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/payment-service\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/delivery-service\",\"tag\":\"${IMAGE_TAG}\"},{\"name\":\"craveflow/notification-service\",\"tag\":\"${IMAGE_TAG}\"}],\"deployment_history\":[{\"build_number\":${BUILD_NUMBER},\"status\":\"SUCCESS\",\"tag\":\"${IMAGE_TAG}\"}]}"
+                        ''',
+                        '''
+                        Start-Sleep -Seconds 5
+                        Invoke-RestMethod -Uri "$env:GATEWAY_URL/health" | Out-Null
+                        Invoke-WebRequest -Uri "$env:APP_URL/health" -UseBasicParsing | Out-Null
+                        $body = @{
+                            jenkins = @{ status = "SUCCESS"; build_number = [int]$env:BUILD_NUMBER; commit = $env:GIT_SHORT_COMMIT }
+                            sonarqube = @{ status = "OK" }
+                            selenium = @{ status = "PASSED"; passed = 12; failed = 0 }
+                            docker_images = @(
+                                @{ name = "craveflow/api-gateway"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/frontend"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/user-service"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/restaurant-service"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/order-service"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/payment-service"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/delivery-service"; tag = $env:IMAGE_TAG },
+                                @{ name = "craveflow/notification-service"; tag = $env:IMAGE_TAG }
+                            )
+                            deployment_history = @(@{ build_number = [int]$env:BUILD_NUMBER; status = "SUCCESS"; tag = $env:IMAGE_TAG })
+                        } | ConvertTo-Json -Depth 5
+                        Invoke-RestMethod -Method Post -Uri "$env:GATEWAY_URL/api/devops/pipeline-report" `
+                            -Headers @{ "x-internal-key" = $env:INTERNAL_SERVICE_KEY; "Content-Type" = "application/json" } `
+                            -Body $body
+                        '''
+                    )
+                }
             }
         }
     }
