@@ -1,0 +1,8 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="CraveFlow E2E Automation Suite" verbose="1">
+    <test name="Customer and Admin E2E Flows">
+        <classes>
+            <class name="com.craveflow.tests.FoodOrderingE2ETests" />
+        </classes>
+    </test>
+</suite>

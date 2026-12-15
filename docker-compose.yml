@@ -1,0 +1,304 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: foodapp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./databases:/schemas:ro
+      - ./databases/init-all.sh:/docker-entrypoint-initdb.d/01-init-all.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foodapp_admin} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  user-service:
+    build:
+      context: ./services/user-service
+      dockerfile: Dockerfile
+    image: craveflow/user-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-user-service
+    restart: unless-stopped
+    environment:
+      USER_SERVICE_PORT: 3001
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      USER_DB: ${USER_DB:-user_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  restaurant-service:
+    build:
+      context: ./services/restaurant-service
+      dockerfile: Dockerfile
+    image: craveflow/restaurant-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-restaurant-service
+    restart: unless-stopped
+    environment:
+      RESTAURANT_SERVICE_PORT: 3002
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      RESTAURANT_DB: ${RESTAURANT_DB:-restaurant_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3002/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+      dockerfile: Dockerfile
+    image: craveflow/notification-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-notification-service
+    restart: unless-stopped
+    environment:
+      NOTIFICATION_SERVICE_PORT: 3006
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      NOTIFICATION_DB: ${NOTIFICATION_DB:-notification_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+      NOTIFICATION_MODE: ${NOTIFICATION_MODE:-simulated}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3006/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  order-service:
+    build:
+      context: ./services/order-service
+      dockerfile: Dockerfile
+    image: craveflow/order-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-order-service
+    restart: unless-stopped
+    environment:
+      ORDER_SERVICE_PORT: 3003
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      ORDER_DB: ${ORDER_DB:-order_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      DELIVERY_SERVICE_URL: http://delivery-service:3005
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3003/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  payment-service:
+    build:
+      context: ./services/payment-service
+      dockerfile: Dockerfile
+    image: craveflow/payment-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-payment-service
+    restart: unless-stopped
+    environment:
+      PAYMENT_SERVICE_PORT: 3004
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      PAYMENT_DB: ${PAYMENT_DB:-payment_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+      ORDER_SERVICE_URL: http://order-service:3003
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      PAYMENT_MODE: ${PAYMENT_MODE:-simulated}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3004/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  delivery-service:
+    build:
+      context: ./services/delivery-service
+      dockerfile: Dockerfile
+    image: craveflow/delivery-service:${IMAGE_TAG:-latest}
+    container_name: foodapp-delivery-service
+    restart: unless-stopped
+    environment:
+      DELIVERY_SERVICE_PORT: 3005
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-foodapp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      DELIVERY_DB: ${DELIVERY_DB:-delivery_service_db}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+      ORDER_SERVICE_URL: http://order-service:3003
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3005/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    image: craveflow/api-gateway:${IMAGE_TAG:-latest}
+    container_name: foodapp-api-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      API_GATEWAY_PORT: 8000
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-dev_internal_service_key}
+      USER_SERVICE_URL: http://user-service:3001
+      RESTAURANT_SERVICE_URL: http://restaurant-service:3002
+      ORDER_SERVICE_URL: http://order-service:3003
+      PAYMENT_SERVICE_URL: http://payment-service:3004
+      DELIVERY_SERVICE_URL: http://delivery-service:3005
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      JENKINS_URL: ${JENKINS_URL:-}
+      JENKINS_USER: ${JENKINS_USER:-}
+      JENKINS_TOKEN: ${JENKINS_TOKEN:-}
+      JENKINS_JOB_NAME: ${JENKINS_JOB_NAME:-food-ordering-pipeline}
+      SONARQUBE_URL: ${SONARQUBE_URL:-}
+      SONAR_TOKEN: ${SONAR_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - devops_data:/app/devops-data
+    depends_on:
+      user-service:
+        condition: service_healthy
+      restaurant-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      delivery-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:8000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
+    image: craveflow/frontend:${IMAGE_TAG:-latest}
+    container_name: foodapp-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodapp-net
+
+  sonarqube:
+    image: sonarqube:community
+    container_name: foodapp-sonarqube
+    profiles: ["devops"]
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+    networks:
+      - foodapp-net
+
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    container_name: foodapp-jenkins
+    profiles: ["devops"]
+    user: root
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - foodapp-net
+
+volumes:
+  postgres_data:
+  devops_data:
+  sonarqube_data:
+  sonarqube_extensions:
+  jenkins_home:
+
+networks:
+  foodapp-net:
+    driver: bridge
