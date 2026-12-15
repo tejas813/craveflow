@@ -140,11 +140,13 @@ pipeline {
                             affected << svc
                         }
                     }
-                    def buildCmd = (affected.isEmpty() || env.CHANGED_FILES.contains('docker-compose.yml'))
-                        ? "docker compose build"
-                        : "docker compose build ${affected.join(' ')}"
-                    echo "Running: ${buildCmd}"
-                    runScript(buildCmd, buildCmd)
+                    def targetServices = (affected.isEmpty() || env.CHANGED_FILES.contains('docker-compose.yml'))
+                        ? allServices.values().toList()
+                        : affected
+                    echo "Building Docker images sequentially: ${targetServices.join(', ')}"
+                    for (svc in targetServices) {
+                        runScript("docker compose build ${svc}", "docker compose build ${svc}; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }")
+                    }
                 }
             }
         }
