@@ -1,8 +1,6 @@
 package com.craveflow.pages;
 
-import org.openqa.selenium.By;
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebElement;
+import org.openqa.selenium.*;
 import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
@@ -25,13 +23,31 @@ public class BasePage {
         return wait.until(ExpectedConditions.elementToBeClickable(locator));
     }
 
+    protected void scrollIntoView(WebElement el) {
+        ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView({block: 'center'});", el);
+    }
+
     protected void click(By locator) {
-        waitForClickable(locator).click();
+        WebElement el = waitForClickable(locator);
+        scrollIntoView(el);
+        el.click();
     }
 
     protected void type(By locator, String text) {
-        WebElement el = waitForVisible(locator);
-        el.clear();
-        el.sendKeys(text);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            WebElement el = waitForClickable(locator);
+            scrollIntoView(el);
+            el.click();
+            el.sendKeys(Keys.chord(Keys.CONTROL, "a"), Keys.BACK_SPACE);
+            el.sendKeys(text);
+            if (text.equals(el.getAttribute("value"))) {
+                return;
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }
