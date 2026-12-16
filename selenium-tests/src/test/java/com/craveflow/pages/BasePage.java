@@ -34,20 +34,23 @@ public class BasePage {
     }
 
     protected void type(By locator, String text) {
-        for (int attempt = 0; attempt < 3; attempt++) {
-            WebElement el = waitForClickable(locator);
-            scrollIntoView(el);
-            el.click();
-            el.sendKeys(Keys.chord(Keys.CONTROL, "a"), Keys.BACK_SPACE);
-            el.sendKeys(text);
-            if (text.equals(el.getAttribute("value"))) {
-                return;
-            }
-            try {
-                Thread.sleep(250);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
+        WebElement el = waitForClickable(locator);
+        scrollIntoView(el);
+        el.click();
+        String current = el.getAttribute("value");
+        if (current != null && !current.isEmpty()) {
+            el.clear();
+        }
+        el.sendKeys(text);
+        if (!text.equals(el.getAttribute("value"))) {
+            String js = "var el = arguments[0], val = arguments[1]; " +
+                        "var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype; " +
+                        "var setter = Object.getOwnPropertyDescriptor(proto, 'value').set; " +
+                        "var last = el.value; " +
+                        "setter.call(el, val); " +
+                        "if (el._valueTracker) { el._valueTracker.setValue(last + '__prev'); } " +
+                        "el.dispatchEvent(new Event('input', { bubbles: true }));";
+            ((JavascriptExecutor) driver).executeScript(js, el, text);
         }
     }
 }

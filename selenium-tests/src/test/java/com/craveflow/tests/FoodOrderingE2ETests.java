@@ -16,7 +16,9 @@ public class FoodOrderingE2ETests extends BaseTest {
     private String uniqueEmail;
 
     private void clearSession() {
-        ((JavascriptExecutor) driver).executeScript("localStorage.clear();");
+        if (driver.getCurrentUrl().startsWith("http")) {
+            ((JavascriptExecutor) driver).executeScript("localStorage.clear();");
+        }
     }
 
     @Test(priority = 1)

@@ -22,6 +22,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public class BaseTest {
     protected WebDriver driver;
     protected String baseUrl;
@@ -66,7 +69,11 @@ public class BaseTest {
         if (headless) {
             options.addArguments("--headless=new");
         }
-        options.addArguments("--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,900");
+        Map<String, Object> prefs = new HashMap<>();
+        prefs.put("credentials_enable_service", false);
+        prefs.put("profile.password_manager_enabled", false);
+        options.setExperimentalOption("prefs", prefs);
+        options.addArguments("--incognito", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,900", "--disable-save-password-bubble");
         driver = new ChromeDriver(options);
     }
 
