@@ -145,7 +145,7 @@ pipeline {
                         : affected
                     echo "Building Docker images sequentially: ${targetServices.join(', ')}"
                     for (svc in targetServices) {
-                        runScript("docker compose build ${svc}", "docker compose build ${svc}; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }")
+                        runScript("docker compose build ${svc}", "docker compose build ${svc}; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }")
                     }
                 }
             }
