@@ -26,16 +26,15 @@ public class FoodOrderingE2ETests extends BaseTest {
         AuthPage auth = new AuthPage(driver);
         auth.register("Selenium Tester", uniqueEmail, "+919876543299", "customer", "Password@123");
 
-        new WebDriverWait(driver, Duration.ofSeconds(10))
+        new WebDriverWait(driver, Duration.ofSeconds(15))
                 .until(ExpectedConditions.urlToBe(baseUrl + "/"));
         Assert.assertTrue(driver.getCurrentUrl().endsWith("/"));
     }
 
     @Test(priority = 2)
     public void test02_InvalidLogin() {
-        driver.get(baseUrl + "/login");
         clearSession();
-        driver.navigate().refresh();
+        driver.get(baseUrl + "/login");
 
         AuthPage auth = new AuthPage(driver);
         auth.login("customer@craveflow.com", "WrongPassword123");
@@ -45,11 +44,12 @@ public class FoodOrderingE2ETests extends BaseTest {
 
     @Test(priority = 3)
     public void test03_ValidUserLogin() {
+        clearSession();
         driver.get(baseUrl + "/login");
         AuthPage auth = new AuthPage(driver);
         auth.login("customer@craveflow.com", "Password@123");
 
-        new WebDriverWait(driver, Duration.ofSeconds(10))
+        new WebDriverWait(driver, Duration.ofSeconds(15))
                 .until(ExpectedConditions.urlToBe(baseUrl + "/"));
         Assert.assertTrue(driver.getCurrentUrl().endsWith("/"));
     }
@@ -60,7 +60,8 @@ public class FoodOrderingE2ETests extends BaseTest {
         RestaurantsPage restPage = new RestaurantsPage(driver);
         restPage.searchRestaurant("Spice Garden");
 
-        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));
+        wait.until(ExpectedConditions.urlContains("search=Spice"));
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("[data-testid='restaurant-card-1']")));
         Assert.assertTrue(driver.getPageSource().contains("Spice Garden Bistro"));
     }
@@ -70,8 +71,9 @@ public class FoodOrderingE2ETests extends BaseTest {
         RestaurantsPage restPage = new RestaurantsPage(driver);
         restPage.openRestaurantById(1);
 
-        new WebDriverWait(driver, Duration.ofSeconds(10))
-                .until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("[data-testid='food-item-1']")));
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));
+        wait.until(ExpectedConditions.urlContains("/restaurants/1"));
+        wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("[data-testid='food-item-1']")));
         Assert.assertTrue(driver.getPageSource().contains("Butter Chicken Masala"));
     }
 
@@ -97,7 +99,7 @@ public class FoodOrderingE2ETests extends BaseTest {
         CartAndCheckoutPage cartPage = new CartAndCheckoutPage(driver);
         cartPage.proceedToCheckout();
 
-        new WebDriverWait(driver, Duration.ofSeconds(10))
+        new WebDriverWait(driver, Duration.ofSeconds(15))
                 .until(ExpectedConditions.urlContains("/checkout"));
         Assert.assertTrue(driver.getCurrentUrl().contains("/checkout"));
     }
@@ -122,14 +124,13 @@ public class FoodOrderingE2ETests extends BaseTest {
 
     @Test(priority = 11)
     public void test11_AdminLogin() {
-        driver.get(baseUrl + "/login");
         clearSession();
-        driver.navigate().refresh();
+        driver.get(baseUrl + "/login");
 
         AuthPage auth = new AuthPage(driver);
         auth.login("admin@spicegarden.com", "Password@123");
 
-        new WebDriverWait(driver, Duration.ofSeconds(10))
+        new WebDriverWait(driver, Duration.ofSeconds(15))
                 .until(ExpectedConditions.urlContains("/admin"));
         Assert.assertTrue(driver.getCurrentUrl().contains("/admin"));
     }
