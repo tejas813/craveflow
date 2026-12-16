@@ -24,6 +24,7 @@ pipeline {
         GATEWAY_URL = "http://localhost:8000"
         INTERNAL_SERVICE_KEY = credentials('craveflow-internal-service-key')
         SONAR_SCANNER_HOME = tool 'SonarScanner'
+        MAVEN_HOME = tool 'Maven3'
     }
 
     options {
@@ -165,7 +166,7 @@ pipeline {
                             sleep 5
                         done
                         cd selenium-tests
-                        mvn clean test -Dapp.url="${APP_URL}" -Dheadless=true
+                        "${MAVEN_HOME}/bin/mvn" clean test -Dapp.url="${APP_URL}" -Dheadless=true
                         ''',
                         '''
                         docker compose up -d
@@ -182,7 +183,7 @@ pipeline {
                             Start-Sleep -Seconds 5
                         }
                         Push-Location selenium-tests
-                        mvn clean test "-Dapp.url=$env:APP_URL" "-Dheadless=true"
+                        & "$env:MAVEN_HOME\\bin\\mvn.cmd" clean test "-Dapp.url=$env:APP_URL" "-Dheadless=true"
                         $code = $LASTEXITCODE
                         Pop-Location
                         if ($code -ne 0) { exit $code }
